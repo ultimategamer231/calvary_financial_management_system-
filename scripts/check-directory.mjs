@@ -211,6 +211,30 @@ async function verify() {
   assert.ifError(changes.error);
   assert.equal(changes.data[1].before_record.name, category);
   assert.equal(changes.data[2].after_record.group_name, "Programs");
+
+  const prefix = "Register fixture " + tag;
+  const fixtures = Array.from({ length: 26 }, (_, i) => ({
+    name: prefix + " " + String(i + 1).padStart(2, "0"),
+    phone: "555-0100",
+  }));
+  assert.ifError((await db.from("members").insert(fixtures)).error);
+  await admin.goto(origin + "/members?" + new URLSearchParams({ q: prefix, status: "active" }));
+  await admin.getByText("1–10 of 26", { exact: true }).waitFor();
+  await admin.getByRole("link", { name: "Page 3", exact: true }).click();
+  await admin.getByText("21–26 of 26", { exact: true }).waitFor();
+  assert.equal(await admin.locator("tbody tr").count(), 6);
+  await admin.getByLabel("Per page").selectOption("25");
+  await admin.getByText("1–25 of 26", { exact: true }).waitFor();
+  await admin.getByRole("link", { name: "Next page", exact: true }).click();
+  await admin.getByText("26–26 of 26", { exact: true }).waitFor();
+  await admin.getByRole("link", { name: fixtures[25].name, exact: true }).waitFor();
+  const filtered = new URL(admin.url()).searchParams;
+  assert.equal(filtered.get("q"), prefix);
+  assert.equal(filtered.get("status"), "active");
+  await admin.setViewportSize({ width: 320, height: 800 });
+  assert.ok(await admin.locator(".member-register .table-scroll").evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.ok(await admin.locator(".member-mobile-id").isVisible());
+  assert.ok(await admin.locator(".member-mobile-phone").isVisible());
 }
 try {
   await verify();

@@ -1,5 +1,7 @@
 import { RegisterHead, registerOrder, SortFields } from "./register-order";
 import { FilterForm } from "@/app/submit-button";
+import { MemberPagination } from "./members/member-pagination";
+import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { database } from "@/lib/session";
@@ -11,6 +13,7 @@ export type Filters = {
   q?: string;
   status?: string;
   page?: string;
+  size?: string;
   saved?: string;
 };
 export async function DirectoryList({
@@ -21,8 +24,9 @@ export async function DirectoryList({
   filters: Filters;
 }) {
   const member = kind === "members";
+  const RegisterFrame = member ? "div" : Fragment;
   const columns = member
-    ? [{ label: "Member ID" }, { label: "Name", field: "name" }, { label: "Phone" }, { label: "Status", field: "active" }]
+    ? [{ label: "Member name", field: "name" }, { label: "Member ID" }, { label: "Phone number" }, { label: "Status", field: "active" }]
     : [{ label: "Category", field: "name" }, { label: "Group", field: "group_name" }, { label: "Status", field: "active" }, { label: "Action" }];
   const order = registerOrder(columns, filters, "name");
   const term =
@@ -34,7 +38,9 @@ export async function DirectoryList({
     1,
     Math.min(1000000, parseInt(filters.page ?? "1", 10) || 1),
   );
-  const size = 25;
+  const size = member ? (["25", "50"].includes(filters.size ?? "") ? Number(filters.size) : 10) : 25;
+  const params = new URLSearchParams({ q: term, status: status ?? "all", sort: order.field, dir: order.descending ? "desc" : "asc" });
+  if (member) params.set("size", String(size));
   const db = await database();
   const search = member
     ? db.rpc("find_members", { term }, { count: "exact" }).select("*")
@@ -49,7 +55,7 @@ export async function DirectoryList({
       "/" +
         kind +
         "?" +
-        new URLSearchParams({ q: term, status: status ?? "all", sort: order.field, dir: order.descending ? "desc" : "asc" }),
+        params,
     );
   if (error) throw new Error("The directory could not be loaded.");
   const rows: DirectoryRecord[] = data ?? [];
@@ -59,11 +65,13 @@ export async function DirectoryList({
   const pageHref = (n: number) =>
     root +
     "?" +
-    new URLSearchParams({ q: term, status: status ?? "all", sort: order.field, dir: order.descending ? "desc" : "asc", page: String(n) });
+    params + "&page=" + n;
   return (
-    <>
+    <div className={member ? "member-directory" : undefined}>
       <div className="title-row">
-        <h1>{title}</h1>
+        <div>{member && <span className="member-church">Calvary Baptist Church</span>}
+          <h1>{title}</h1>{member && <span className="member-count" aria-label={count + " matching members"}>{count}</span>}
+        </div>
         <Link className="action" href={root + "/new"}>
           Add {noun}
         </Link>
@@ -76,6 +84,7 @@ export async function DirectoryList({
       <section className="directory">
         <FilterForm className="filters" action={root} label="Apply filters" busyLabel="Filtering…" hint="Apply these filters to the directory.">
           <SortFields order={order} />
+          {member && <input type="hidden" name="size" value={size} />}
           {member && (
             <label>
               Search members
@@ -98,6 +107,7 @@ export async function DirectoryList({
             </select>
           </label>
         </FilterForm>
+        <RegisterFrame {...(member ? { className: "member-register" } : {})}>
         {rows.length ? (
           <div
             className="table-scroll"
@@ -111,14 +121,12 @@ export async function DirectoryList({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <td>{member ? r.member_number : r.name}</td>
-                    <td>
-                      {member ? (
-                        <Link href={root + "/" + r.id}>{r.name}</Link>
-                      ) : (
-                        r.group_name || "Ungrouped"
-                      )}
-                    </td>
+                    <td>{member ? <>
+                      <Link className="member-name" href={root + "/" + r.id}>{r.name}</Link>
+                      <span className="member-mobile-id">{r.member_number}</span>
+                      {r.phone && <span className="member-mobile-phone">{r.phone}</span>}
+                    </> : r.name}</td>
+                    <td>{member ? r.member_number : r.group_name || "Ungrouped"}</td>
                     {member && <td>{r.phone || "—"}</td>}
                     <td>
                       <span className={r.active ? "pill" : "pill off"}>
@@ -143,7 +151,7 @@ export async function DirectoryList({
         ) : (
           <p className="empty">No {member ? "members" : "categories"} found.</p>
         )}
-        <div className="pages">
+        {member ? <MemberPagination page={page} size={size} count={count ?? 0} query={params.toString()} /> : <div className="pages">
           <span>
             {count ?? 0} {member ? "members" : "categories"}
           </span>
@@ -151,8 +159,9 @@ export async function DirectoryList({
           {page * size < (count ?? 0) && (
             <Link href={pageHref(page + 1)}>Next</Link>
           )}
-        </div>
+        </div>}
+        </RegisterFrame>
       </section>
-    </>
+    </div>
   );
 }
